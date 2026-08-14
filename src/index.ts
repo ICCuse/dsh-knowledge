@@ -363,18 +363,21 @@ export function apply(ctx: Context, config: Config): void {
     name: 'kb_timeline',
     description:
       'Append one line to notes/99_时间线.md (the knowledge-base progress log). MUST be called after every kb_add '
-      + 'writeback — "失联等于白写": new sessions recover progress from the timeline.',
+      + 'writeback — "失联等于白写": new sessions recover progress from the timeline. Table-aware: when the timeline '
+      + 'uses the date-section table format, a row is appended under today\'s section.',
     parameters: {
       entry: { type: 'string', required: true, description: 'One-line entry, e.g. "lesson: 解决了 dsh web 启动失败（插件产物缺失）".' },
+      note: { type: 'string', description: 'Optional note file path for the table 文件 column.' },
     },
     output: {
       schema: { type: 'object', additionalProperties: false, properties: { ok: { type: 'boolean' }, line: { type: 'string' }, reason: { type: 'string' } } },
       render(_args, value) { return [{ type: 'text', text: JSON.stringify(value) }] },
     },
     async execute(args: unknown, _exec: ToolExecution) {
-      const a = args as { entry?: unknown }
+      const a = args as { entry?: unknown; note?: unknown }
       const entry = typeof a.entry === 'string' ? a.entry.trim() : ''
       if (entry === '') throw new Error('kb_timeline: `entry` is required')
+      const note = typeof a.note === 'string' ? a.note.trim() : ''
       const fs = fsOf()
       if (fs === undefined) return { ok: false, reason: 'fs service unavailable in this deployment' }
 
@@ -383,9 +386,40 @@ export function apply(ctx: Context, config: Config): void {
       const now = new Date()
       const pad = (n: number): string => String(n).padStart(2, '0')
       const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`
+      const dateKey = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
       const line = `- ${stamp} ${entry}`
-      const existing = (await fs.stat(target)) !== undefined ? await fs.readText(target) : '# 时间线（知识库进度）\n\n'
-      const next = existing.endsWith('\n') ? `${existing}${line}\n` : `${existing}\n${line}\n`
+      const existing = (await fs.stat(target)) !== undefined ? await fs.readText(target) : ''
+
+      let next: string
+      if (existing === '') {
+        next = `# 知识库时间线\n\n## ${dateKey}\n\n| 项 | 内容 | 文件 |\n|----|------|------|\n| 写回 | ${entry} | ${note} |\n`
+      } else if (/^\| 项 \|/m.test(existing)) {
+        // Table format: append under today's date section (create it if absent).
+        const lines = existing.split('\n')
+        const dateRe = /^## (\d{4}-\d{2}-\d{2})(?:（|$)/
+        const typeMatch = /^(lesson|reference|decision|pattern|preference|project|concept|moc|note)\s*[:：]\s*(.*)$/i.exec(entry)
+        const item = typeMatch === null ? '写回' : typeMatch[1]!
+        const content = typeMatch === null ? entry : typeMatch[2]!
+        const row = `| ${item} | ${content} | ${note} |`
+        const todayIdx = lines.findIndex(l => dateRe.test(l) && (l.match(dateRe)?.[1] === dateKey))
+        if (todayIdx >= 0) {
+          let lastRow = -1
+          for (let i = todayIdx + 1; i < lines.length; i++) {
+            if (/^## /.test(lines[i]!)) break
+            if (lines[i]!.startsWith('|') && !/^\|[-\s]+\|/.test(lines[i]!)) lastRow = i
+          }
+          if (lastRow >= 0) lines.splice(lastRow + 1, 0, row)
+          else lines.splice(todayIdx + 1, 0, '', '| 项 | 内容 | 文件 |', '|----|------|------|', row)
+        } else {
+          const before = lines.findIndex(l => /^## /.test(l) && !dateRe.test(l))
+          const section = [`## ${dateKey}`, '', '| 项 | 内容 | 文件 |', '|----|------|------|', row]
+          if (before >= 0) lines.splice(before, 0, ...section)
+          else lines.push('', ...section)
+        }
+        next = `${lines.join('\n')}\n`
+      } else {
+        next = existing.endsWith('\n') ? `${existing}${line}\n` : `${existing}\n${line}\n`
+      }
       await fs.writeText(target, next)
       return { ok: true, line }
     },

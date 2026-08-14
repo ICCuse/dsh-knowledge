@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { CallId } from '@deepseek-ai/dsh-llm'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
-import * as Knowledge from 'dsh-knowledge'
-import { slugify, nowIso, frontmatter, parseNote } from 'dsh-knowledge'
+import * as Knowledge from '@deepseek-ai/dsh-knowledge'
+import { slugify, nowIso, frontmatter, parseNote } from '@deepseek-ai/dsh-knowledge'
 
 /**
  * Behavior suite for the knowledge-base bridge: slugify/frontmatter parity
@@ -173,14 +173,18 @@ describe('kb_search / kb_show', () => {
 })
 
 describe('kb_timeline', () => {
-  it('creates the timeline file and appends timestamped entries', async () => {
+  it('creates the timeline in the table format and appends parsed rows under today', async () => {
     const { ctx, fs } = await harness()
+    const now = new Date()
+    const pad = (n: number): string => String(n).padStart(2, '0')
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
     await callTool(ctx, 'kb_timeline', { entry: 'lesson: 解决了 dsh web 启动失败' })
     await callTool(ctx, 'kb_timeline', { entry: 'decision: 插件放 base bundle' })
     const text = fs.files.get('fake:/kb/notes/99_时间线.md')
     expect(text).toBeDefined()
-    expect(text).toContain('# 时间线')
-    expect(text).toMatch(/- \d{4}-\d{2}-\d{2} \d{2}:\d{2} lesson: 解决了 dsh web 启动失败/)
-    expect(text).toMatch(/- \d{4}-\d{2}-\d{2} \d{2}:\d{2} decision: 插件放 base bundle/)
+    expect(text).toContain('# 知识库时间线')
+    expect(text).toContain(`## ${today}`)
+    expect(text).toContain('| 写回 | lesson: 解决了 dsh web 启动失败 |  |')
+    expect(text).toContain('| decision | 插件放 base bundle |  |')
   })
 })
