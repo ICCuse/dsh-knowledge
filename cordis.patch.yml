@@ -1,0 +1,7 @@
+# dsh-knowledge bundle patch: one insert over the profile root.
+- insert:
+    - id: knowledge
+      name: 'dsh-knowledge'
+      config:
+        kbRoot: 'D:\knowledge'
+        maxSearchResults: 8
